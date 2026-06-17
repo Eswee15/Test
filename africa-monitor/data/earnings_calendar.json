@@ -1,0 +1,18 @@
+{
+  "_comment": "Manually maintained results-date calendar for coverage names. Dates are ISO-8601 (YYYY-MM-DD). The system flags any date within the next 14 days. Update these as guidance is confirmed.",
+  "results_dates": [
+    {"company": "MTN Group", "date": "2026-08-13", "event": "H1 2026 interim results"},
+    {"company": "MTN Nigeria", "date": "2026-07-28", "event": "H1 2026 results"},
+    {"company": "Vodacom", "date": "2026-07-20", "event": "Q1 FY27 trading update"},
+    {"company": "Safaricom", "date": "2026-08-06", "event": "FY2026 full-year results"},
+    {"company": "Telkom SA", "date": "2026-08-25", "event": "Q1 FY27 trading update"},
+    {"company": "Telecom Egypt", "date": "2026-08-11", "event": "Q2 2026 results"}
+  ],
+  "central_bank_meetings": [
+    {"institution": "SARB (South Africa)", "date": "2026-07-23", "event": "MPC rate decision"},
+    {"institution": "CBN (Nigeria)", "date": "2026-07-21", "event": "MPC rate decision"},
+    {"institution": "CBK (Kenya)", "date": "2026-08-05", "event": "MPC rate decision"},
+    {"institution": "Bank of Ghana", "date": "2026-07-27", "event": "MPC rate decision"},
+    {"institution": "CBE (Egypt)", "date": "2026-08-14", "event": "MPC rate decision"}
+  ]
+}

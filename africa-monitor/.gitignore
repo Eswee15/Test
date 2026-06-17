@@ -1,0 +1,16 @@
+# Environment / secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Generated artefacts
+logs/*.log
+data/note_*.html
+
+# OS
+.DS_Store
