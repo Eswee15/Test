@@ -1,15 +1,15 @@
-"""FX data pulling, snapshotting and diff-based flagging.
+"""FX data pulling, snapshotting and multi-horizon change calculation.
 
-Designed around a pluggable :class:`FXDataSource` interface so that a future
-Bloomberg CSV ingestion path can be slotted in without touching the diff /
-flagging logic. The orchestrator just asks :func:`build_fx_dashboard` for a
-ready-to-render dashboard.
+Spot and historical rates both come from the free, no-key currency-api
+(fawazahmed0), which publishes daily and covers African currencies — so real
+WoW / MoM / YTD changes are available on the very first run rather than only
+after weeks of accumulated local snapshots. open.er-api / exchangerate-api /
+frankfurter remain as spot-only fallbacks.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import glob
 import json
 import logging
 import os
@@ -27,7 +27,7 @@ SNAPSHOT_PREFIX = "fx_"
 
 
 # ---------------------------------------------------------------------------
-# Pluggable data sources
+# Pluggable spot data sources
 # ---------------------------------------------------------------------------
 class FXDataSource(ABC):
     """A source of USD-based spot rates for a set of currency codes."""
@@ -42,8 +42,47 @@ class FXDataSource(ABC):
         """
 
 
+class CurrencyApiSource(FXDataSource):
+    """currency-api (fawazahmed0) — free, no key, daily history, broad coverage.
+
+    Also exposes :meth:`fetch_date` for historical baselines. This is the
+    primary source so spot and history share one origin (consistent % math).
+    """
+
+    name = "currency-api"
+    _PRIMARY = "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@{tag}/v1/currencies/usd.json"
+    _FALLBACK = "https://{tag}.currency-api.pages.dev/v1/currencies/usd.json"
+
+    def _fetch_tag(self, tag: str, currencies: list[str]) -> dict[str, float]:
+        last_exc: Exception | None = None
+        for template in (self._PRIMARY, self._FALLBACK):
+            try:
+                resp = requests.get(template.format(tag=tag), timeout=20)
+                resp.raise_for_status()
+                usd = resp.json().get("usd", {})
+                return {c: float(usd[c.lower()]) for c in currencies if c.lower() in usd}
+            except Exception as exc:  # noqa: BLE001 - try the mirror, then give up
+                last_exc = exc
+        raise last_exc or RuntimeError("currency-api unavailable")
+
+    def fetch(self, currencies: list[str]) -> dict[str, float]:
+        return self._fetch_tag("latest", currencies)
+
+    def fetch_date(self, date: dt.date, currencies: list[str]) -> dict[str, float]:
+        """Rates for ``date``, walking back up to 4 days if a day is missing."""
+        for back in range(5):
+            tag = (date - dt.timedelta(days=back)).isoformat()
+            try:
+                rates = self._fetch_tag(tag, currencies)
+                if rates:
+                    return rates
+            except Exception:  # noqa: BLE001 - try an earlier day
+                continue
+        return {}
+
+
 class OpenErApiSource(FXDataSource):
-    """open.er-api.com — free, no API key, broad African-currency coverage."""
+    """open.er-api.com — free, no API key. Spot-only fallback."""
 
     name = "open.er-api.com"
     URL = "https://open.er-api.com/v6/latest/USD"
@@ -91,8 +130,8 @@ class FrankfurterSource(FXDataSource):
 
 
 def _default_sources() -> list[FXDataSource]:
-    """Source priority. Keyed exchangerate-api first if configured."""
-    sources: list[FXDataSource] = []
+    """Spot source priority. currency-api first so spot + history share one origin."""
+    sources: list[FXDataSource] = [CurrencyApiSource()]
     key = os.getenv("FX_API_KEY")
     if key:
         sources.append(ExchangeRateApiSource(key))
@@ -102,7 +141,7 @@ def _default_sources() -> list[FXDataSource]:
 
 
 # ---------------------------------------------------------------------------
-# Snapshot storage
+# Snapshot storage (audit trail; no longer the basis for change calcs)
 # ---------------------------------------------------------------------------
 def _snapshot_path(date: dt.date) -> str:
     return os.path.join(DATA_DIR, f"{SNAPSHOT_PREFIX}{date.isoformat()}.json")
@@ -122,27 +161,6 @@ def save_snapshot(date: dt.date, rates: dict[str, float], source: str) -> str:
     return path
 
 
-def _load_all_snapshots() -> list[dict]:
-    """All stored snapshots, ascending by date."""
-    snaps = []
-    for path in glob.glob(os.path.join(DATA_DIR, f"{SNAPSHOT_PREFIX}*.json")):
-        try:
-            with open(path, encoding="utf-8") as fh:
-                snaps.append(json.load(fh))
-        except (OSError, json.JSONDecodeError) as exc:
-            log.warning("Skipping unreadable snapshot %s: %s", path, exc)
-    snaps.sort(key=lambda s: s["date"])
-    return snaps
-
-
-def _closest_snapshot(snaps: list[dict], target: dt.date, before: dt.date) -> dict | None:
-    """Snapshot whose date is closest to ``target`` and strictly before ``before``."""
-    candidates = [s for s in snaps if dt.date.fromisoformat(s["date"]) < before]
-    if not candidates:
-        return None
-    return min(candidates, key=lambda s: abs((dt.date.fromisoformat(s["date"]) - target).days))
-
-
 # ---------------------------------------------------------------------------
 # Dashboard assembly
 # ---------------------------------------------------------------------------
@@ -151,10 +169,14 @@ class CurrencyRow:
     code: str
     label: str
     spot_usd: float | None
-    vs_zar: float | None
+    spot_1w: float | None
+    spot_1m: float | None
+    spot_ytd: float | None
     wow_pct: float | None
     mom_pct: float | None
     ytd_pct: float | None
+    vs_zar: float | None
+    vs_zar_wow_pct: float | None
     flagged: bool = False
 
 
@@ -175,9 +197,9 @@ class FXDashboard:
 def _pct_change(now: float | None, then: float | None) -> float | None:
     """Percentage change in the currency's value vs USD.
 
-    Rates are expressed as units-per-USD, so a *weaker* currency has a *higher*
-    rate. We report the move in the currency's own terms (a depreciation is
-    negative), i.e. ``-(now-then)/then``.
+    Rates are units-per-USD, so a *weaker* currency has a *higher* rate. We
+    report the move in the currency's own terms (depreciation negative):
+    ``-(now-then)/then``.
     """
     if not now or not then:
         return None
@@ -191,11 +213,19 @@ def _vs_zar(rate_usd: float | None, zar_usd: float | None) -> float | None:
     return rate_usd / zar_usd
 
 
+def _month_ago(date: dt.date) -> dt.date:
+    """Same day one calendar month earlier (clamped for short months)."""
+    year, month = (date.year, date.month - 1) if date.month > 1 else (date.year - 1, 12)
+    day = min(date.day, [31, 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28,
+                         31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1])
+    return dt.date(year, month, day)
+
+
 def build_fx_dashboard(
     run_date: dt.date,
     sources: list[FXDataSource] | None = None,
 ) -> FXDashboard:
-    """Pull this week's rates, snapshot them, and diff against history."""
+    """Pull spot rates plus 1W / 1M / YTD baselines and compute real changes."""
     sources = sources or _default_sources()
     codes = list(config.ALL_CURRENCIES.keys())
 
@@ -220,19 +250,31 @@ def build_fx_dashboard(
 
     save_snapshot(run_date, rates, used_source or "unknown")
 
-    snaps = _load_all_snapshots()
-    wow = _closest_snapshot(snaps, run_date - dt.timedelta(days=7), before=run_date)
-    mom = _closest_snapshot(snaps, run_date - dt.timedelta(days=30), before=run_date)
-    ytd = _closest_snapshot(snaps, dt.date(run_date.year, 1, 1), before=run_date)
+    # Historical baselines from currency-api (independent of which spot source won).
+    hist = CurrencyApiSource()
+    rates_1w = hist.fetch_date(run_date - dt.timedelta(days=7), codes)
+    rates_1m = hist.fetch_date(_month_ago(run_date), codes)
+    rates_ytd = hist.fetch_date(dt.date(run_date.year, 1, 1), codes)
+    if not any([rates_1w, rates_1m, rates_ytd]):
+        log.warning("Historical FX baselines unavailable; changes will show n/a.")
 
     zar_now = rates.get(config.REFERENCE_CURRENCY)
+    zar_1w = rates_1w.get(config.REFERENCE_CURRENCY)
     rows: list[CurrencyRow] = []
     flagged: list[str] = []
     for code, label in config.ALL_CURRENCIES.items():
         spot = rates.get(code)
-        wow_pct = _pct_change(spot, (wow or {}).get("rates", {}).get(code)) if wow else None
-        mom_pct = _pct_change(spot, (mom or {}).get("rates", {}).get(code)) if mom else None
-        ytd_pct = _pct_change(spot, (ytd or {}).get("rates", {}).get(code)) if ytd else None
+        s1w, s1m, sytd = rates_1w.get(code), rates_1m.get(code), rates_ytd.get(code)
+        wow_pct = _pct_change(spot, s1w)
+        mom_pct = _pct_change(spot, s1m)
+        ytd_pct = _pct_change(spot, sytd)
+
+        is_ref = code == config.REFERENCE_CURRENCY
+        vs_zar = None if is_ref else _vs_zar(spot, zar_now)
+        vs_zar_wow_pct = None
+        if not is_ref:
+            vs_zar_wow_pct = _pct_change(_vs_zar(spot, zar_now), _vs_zar(s1w, zar_1w))
+
         is_flag = wow_pct is not None and abs(wow_pct) >= config.FX_FLAG_THRESHOLD_PCT
         if is_flag:
             flagged.append(code)
@@ -241,10 +283,14 @@ def build_fx_dashboard(
                 code=code,
                 label=label,
                 spot_usd=spot,
-                vs_zar=_vs_zar(spot, zar_now) if code != config.REFERENCE_CURRENCY else None,
+                spot_1w=s1w,
+                spot_1m=s1m,
+                spot_ytd=sytd,
                 wow_pct=wow_pct,
                 mom_pct=mom_pct,
                 ytd_pct=ytd_pct,
+                vs_zar=vs_zar,
+                vs_zar_wow_pct=vs_zar_wow_pct,
                 flagged=is_flag,
             )
         )
