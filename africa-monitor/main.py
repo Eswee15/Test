@@ -76,7 +76,9 @@ def run(run_date: dt.date, dry_run: bool = False) -> int:
         note = synthesiser.synthesise(fx, news)
     except Exception as exc:  # noqa: BLE001
         log.exception("Synthesis stage crashed; using empty narrative.")
-        note = synthesiser.SynthesisedNote(fx_commentary="Synthesis unavailable this week.")
+        note = synthesiser.SynthesisedNote(
+            fx_commentary=[synthesiser.Bullet(text="Synthesis unavailable this week.")]
+        )
 
     # 5. Render + deliver.
     flag_count = emailer.compute_flag_count(fx, news.high_relevance_count)

@@ -1,3 +1,7 @@
+{#- Render one bullet: prose, then a small grey date + clickable link if present. -#}
+{%- macro bullet(b) -%}
+{{ b.text }}{% if b.date %} <span style="color:#999;font-size:11px;white-space:nowrap;">&middot; {{ b.date }}</span>{% endif %}{% if b.url %} <a href="{{ b.url }}" style="font-size:11px;color:#0b6bcb;text-decoration:none;white-space:nowrap;">[link&#8599;]</a>{% endif %}
+{%- endmacro -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,7 +10,14 @@
 <title>Africa Macro &amp; Telco Monitor</title>
 </head>
 <body style="margin:0;padding:0;background:#f0f2f5;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a;">
-<div style="max-width:720px;margin:0 auto;padding:24px;">
+<!-- Email-safe centered fixed-width wrapper: a table (with the width attribute,
+     which Outlook respects) holds the narrow column even where max-width is ignored. -->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f0f2f5;margin:0;">
+  <tr>
+    <td align="center" style="padding:24px;">
+      <table role="presentation" width="860" cellspacing="0" cellpadding="0" border="0" style="width:860px;max-width:860px;text-align:left;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a;">
+        <tr>
+          <td>
 
   <!-- Header -->
   <div style="border-bottom:3px solid #0b3d62;padding-bottom:12px;margin-bottom:20px;">
@@ -20,36 +31,44 @@
   <!-- 1. FX DASHBOARD -->
   <h2 style="font-size:16px;color:#0b3d62;margin:0 0 8px;">1. FX Dashboard</h2>
   {% if fx.available %}
-  <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px;">
+  <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px;">
     <thead>
       <tr style="background:#0b3d62;color:#ffffff;text-align:right;">
-        <th style="padding:7px 8px;text-align:left;">Currency</th>
-        <th style="padding:7px 8px;">Spot/USD</th>
-        <th style="padding:7px 8px;">vs ZAR</th>
-        <th style="padding:7px 8px;">WoW%</th>
-        <th style="padding:7px 8px;">MoM%</th>
-        <th style="padding:7px 8px;">YTD%</th>
+        <th style="padding:6px;text-align:left;">Currency</th>
+        <th style="padding:6px;">Spot/USD</th>
+        <th style="padding:6px;">1W ago</th>
+        <th style="padding:6px;">1M ago</th>
+        <th style="padding:6px;">WoW%</th>
+        <th style="padding:6px;">MoM%</th>
+        <th style="padding:6px;">YTD%</th>
+        <th style="padding:6px;">vs ZAR</th>
+        <th style="padding:6px;">ZAR WoW%</th>
       </tr>
     </thead>
     <tbody>
       {% for r in fx.rows %}
       <tr style="text-align:right;background:{{ '#fff6e0' if r.flagged else ('#ffffff' if loop.index0 % 2 == 0 else '#f6f8fa') }};border-bottom:1px solid #e3e7eb;">
-        <td style="padding:6px 8px;text-align:left;">
-          {% if r.flagged %}<span title="Moved &gt;2% WoW">&#9888;&#65039;</span> {% endif %}
+        <td style="padding:5px 6px;text-align:left;white-space:nowrap;">
+          {% if r.flagged %}{% if r.wow_pct is not none and r.wow_pct < 0 %}<span title="Weakened &gt;2% WoW" style="color:#c0392b;">&#9660;</span>{% else %}<span title="Strengthened &gt;2% WoW" style="color:#1a7f37;">&#9650;</span>{% endif %} {% endif %}
           <strong>{{ r.code }}</strong> <span style="color:#888;">{{ r.label }}</span>
         </td>
-        <td style="padding:6px 8px;">{{ '%.2f'|format(r.spot_usd) if r.spot_usd is not none else 'n/a' }}</td>
-        <td style="padding:6px 8px;">{{ '%.3f'|format(r.vs_zar) if r.vs_zar is not none else '—' }}</td>
-        <td style="padding:6px 8px;{{ pct_style(r.wow_pct) }}">{{ pct(r.wow_pct) }}</td>
-        <td style="padding:6px 8px;{{ pct_style(r.mom_pct) }}">{{ pct(r.mom_pct) }}</td>
-        <td style="padding:6px 8px;{{ pct_style(r.ytd_pct) }}">{{ pct(r.ytd_pct) }}</td>
+        <td style="padding:5px 6px;">{{ '%.2f'|format(r.spot_usd) if r.spot_usd is not none else 'n/a' }}</td>
+        <td style="padding:5px 6px;color:#888;">{{ '%.2f'|format(r.spot_1w) if r.spot_1w is not none else '—' }}</td>
+        <td style="padding:5px 6px;color:#888;">{{ '%.2f'|format(r.spot_1m) if r.spot_1m is not none else '—' }}</td>
+        <td style="padding:5px 6px;{{ pct_style(r.wow_pct) }}">{{ pct(r.wow_pct) }}</td>
+        <td style="padding:5px 6px;{{ pct_style(r.mom_pct) }}">{{ pct(r.mom_pct) }}</td>
+        <td style="padding:5px 6px;{{ pct_style(r.ytd_pct) }}">{{ pct(r.ytd_pct) }}</td>
+        <td style="padding:5px 6px;">{{ '%.3f'|format(r.vs_zar) if r.vs_zar is not none else '—' }}</td>
+        <td style="padding:5px 6px;{{ pct_style(r.vs_zar_wow_pct) }}">{{ pct(r.vs_zar_wow_pct) }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
-  <p style="font-size:11px;color:#999;margin:0 0 6px;">Source: {{ fx.source }}. % changes in each currency's own terms vs USD (negative = depreciation). vs ZAR = units per 1 ZAR.</p>
+  <p style="font-size:11px;color:#999;margin:0 0 6px;">Source: {{ fx.source }}. % changes in each currency's own terms (negative = depreciation): vs USD over 1 week (WoW), 1 month (MoM) and year-to-date (YTD). vs ZAR = units per 1 ZAR; ZAR WoW% = move against the rand over the week. Flagged = moved &gt;2% WoW.</p>
   {% if note.fx_commentary %}
-  <p style="font-size:13px;line-height:1.5;margin:8px 0 0;">{{ note.fx_commentary }}</p>
+  <ul style="font-size:13px;line-height:1.55;margin:8px 0 0;padding-left:20px;">
+    {% for b in note.fx_commentary %}<li>{{ bullet(b) }}</li>{% endfor %}
+  </ul>
   {% endif %}
   {% else %}
   <p style="font-size:13px;color:#b00;">FX data unavailable this week ({{ fx.error }}). Qualitative sections only.</p>
@@ -60,10 +79,20 @@
   {% for country, meta in tier1_countries.items() %}
   {% set brief = note.countries.get(country, {}) %}
   <div style="margin-bottom:14px;padding:10px 12px;background:#ffffff;border:1px solid #e3e7eb;border-radius:6px;">
-    <h3 style="margin:0 0 6px;font-size:14px;color:#0b3d62;">{{ meta.flag }} {{ country }}</h3>
-    <p style="margin:2px 0;font-size:13px;line-height:1.5;"><strong>Macro:</strong> {{ brief.get('macro') or 'No material developments.' }}</p>
-    <p style="margin:2px 0;font-size:13px;line-height:1.5;"><strong>Telco/Regulatory:</strong> {{ brief.get('telco') or 'No material developments.' }}</p>
-    <p style="margin:2px 0;font-size:13px;line-height:1.5;"><strong>Political:</strong> {{ brief.get('political') or 'No material developments.' }}</p>
+    <h3 style="margin:0 0 8px;font-size:14px;color:#0b3d62;">
+      <span style="display:inline-block;background:#0b3d62;color:#fff;font-size:10px;font-weight:700;padding:2px 6px;border-radius:3px;vertical-align:middle;letter-spacing:0.5px;">{{ meta.currency }}</span>
+      {{ country }}
+    </h3>
+    {% for cat, label in [('macro','Macro'), ('telco','Telco/Regulatory'), ('political','Political')] %}
+    <p style="margin:6px 0 2px;font-size:13px;"><strong>{{ label }}:</strong></p>
+    {% if brief.get(cat) %}
+    <ul style="margin:0 0 4px;padding-left:20px;font-size:13px;line-height:1.5;">
+      {% for b in brief.get(cat) %}<li>{{ bullet(b) }}</li>{% endfor %}
+    </ul>
+    {% else %}
+    <p style="margin:0 0 4px;font-size:13px;color:#888;">No material developments.</p>
+    {% endif %}
+    {% endfor %}
   </div>
   {% endfor %}
 
@@ -71,7 +100,7 @@
   <h2 style="font-size:16px;color:#0b3d62;margin:24px 0 8px;">3. Tier 2 Flags</h2>
   {% if note.tier2_flags %}
   <ul style="margin:0;padding-left:20px;font-size:13px;line-height:1.6;">
-    {% for flag in note.tier2_flags %}<li>{{ flag }}</li>{% endfor %}
+    {% for flag in note.tier2_flags %}<li>{{ bullet(flag) }}</li>{% endfor %}
   </ul>
   {% else %}
   <p style="font-size:13px;color:#888;">No material developments.</p>
@@ -81,31 +110,57 @@
   <h2 style="font-size:16px;color:#0b3d62;margin:24px 0 8px;">4. Stock-Specific Flags</h2>
   {% if note.stock_flags %}
   <ul style="margin:0;padding-left:20px;font-size:13px;line-height:1.6;">
-    {% for flag in note.stock_flags %}<li style="background:#fff6e0;padding:2px 4px;">{{ flag }}</li>{% endfor %}
+    {% for flag in note.stock_flags %}<li style="background:#fff6e0;padding:2px 4px;">{{ bullet(flag) }}</li>{% endfor %}
   </ul>
   {% else %}
   <p style="font-size:13px;color:#888;">No material developments.</p>
   {% endif %}
 
   <!-- 5. FORWARD LOOK -->
+  {% set cb_events = forward_events | selectattr('kind', 'equalto', 'central_bank') | list %}
+  {% set earnings_events = forward_events | selectattr('kind', 'equalto', 'earnings') | list %}
   <h2 style="font-size:16px;color:#0b3d62;margin:24px 0 8px;">5. Forward Look</h2>
-  {% if forward_events or note.forward_look %}
-  <ul style="margin:0;padding-left:20px;font-size:13px;line-height:1.6;">
-    {% for ev in forward_events %}
+
+  <p style="margin:6px 0 2px;font-size:13px;"><strong>Central bank meetings</strong></p>
+  {% if cb_events %}
+  <ul style="margin:0 0 8px;padding-left:20px;font-size:13px;line-height:1.6;">
+    {% for ev in cb_events %}
     <li><strong>{{ ev.date.isoformat() }}</strong> ({{ ev.days_away }}d) — {{ ev.label }}: {{ ev.event }}</li>
     {% endfor %}
-    {% for item in note.forward_look %}<li>{{ item }}</li>{% endfor %}
   </ul>
   {% else %}
-  <p style="font-size:13px;color:#888;">Nothing scheduled in the next 14 days.</p>
+  <p style="margin:0 0 8px;font-size:13px;color:#888;">No central bank meetings scheduled.</p>
+  {% endif %}
+
+  <p style="margin:6px 0 2px;font-size:13px;"><strong>Coverage results</strong></p>
+  {% if earnings_events %}
+  <ul style="margin:0 0 8px;padding-left:20px;font-size:13px;line-height:1.6;">
+    {% for ev in earnings_events %}
+    <li><strong>{{ ev.date.isoformat() }}</strong> ({{ ev.days_away }}d) — {{ ev.label }}: {{ ev.event }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p style="margin:0 0 8px;font-size:13px;color:#888;">No coverage name results in the next 14 days.</p>
+  {% endif %}
+
+  {% if note.forward_look %}
+  <p style="margin:6px 0 2px;font-size:13px;"><strong>Watch items</strong></p>
+  <ul style="margin:0;padding-left:20px;font-size:13px;line-height:1.6;">
+    {% for item in note.forward_look %}<li>{{ bullet(item) }}</li>{% endfor %}
+  </ul>
   {% endif %}
 
   <!-- Footer -->
   <div style="border-top:1px solid #e3e7eb;margin-top:24px;padding-top:12px;font-size:11px;color:#aaa;">
-    Africa Macro &amp; Telco Monitor — automated weekly briefing. Generated with the Anthropic API.
-    {% if news_errors %}<br>Note: {{ news_errors }} news search(es) failed this run and were skipped.{% endif %}
+    Africa Macro &amp; Telco Monitor — automated weekly briefing. FX: currency-api. News: Google News RSS. Narrative: Anthropic API.
+    {% if news_errors %}<br>Note: {{ news_errors }} news feed(s) failed this run and were skipped.{% endif %}
   </div>
 
-</div>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
 </body>
 </html>
